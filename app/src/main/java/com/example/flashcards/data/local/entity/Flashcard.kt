@@ -12,6 +12,7 @@ data class Flashcard(
     @ColumnInfo(name = "pinyin") val pinyin: String,
     @ColumnInfo(name = "english") val english: String,
     @ColumnInfo(name = "created_at") val createdAt: Long = System.currentTimeMillis(),
+    @ColumnInfo(name = "deck_id") val deckId: Long = 1,
     // SRS fields — included now to avoid future migration, unused for now
     @ColumnInfo(name = "next_review_at") val nextReviewAt: Long = System.currentTimeMillis(),
     @ColumnInfo(name = "interval_days") val intervalDays: Int = 0,

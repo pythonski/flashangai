@@ -12,6 +12,10 @@ class FlashcardRepository @Inject constructor(
 ) {
     fun getAllCards(): Flow<List<Flashcard>> = flashcardDao.getAllFlashcards()
 
+    fun getCardsByDeck(deckId: Long): Flow<List<Flashcard>> = flashcardDao.getCardsByDeck(deckId)
+
+    fun getCardsByDeckAlpha(deckId: Long): Flow<List<Flashcard>> = flashcardDao.getCardsByDeckAlpha(deckId)
+
     suspend fun addCard(card: Flashcard): Long = flashcardDao.insert(card)
 
     suspend fun deleteCard(card: Flashcard) = flashcardDao.delete(card)

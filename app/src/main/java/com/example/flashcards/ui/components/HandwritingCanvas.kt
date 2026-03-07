@@ -18,13 +18,17 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.StrokeJoin
-import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.unit.dp
 import com.google.mlkit.vision.digitalink.Ink
+
+private const val MIN_WIDTH = 2f
+private const val MAX_WIDTH = 12f
+private const val MAX_SPEED = 60f
+private const val SMOOTHING = 0.55f
 
 @Composable
 fun HandwritingCanvas(
@@ -88,43 +92,18 @@ fun HandwritingCanvas(
             // Draw rice-grid guide lines
             val w = size.width
             val h = size.height
-
-            // Horizontal center line
             drawLine(gridColor, Offset(0f, h / 2), Offset(w, h / 2), strokeWidth = 1f)
-            // Vertical center line
             drawLine(gridColor, Offset(w / 2, 0f), Offset(w / 2, h), strokeWidth = 1f)
-            // Diagonal lines
             drawLine(gridColor, Offset(0f, 0f), Offset(w, h), strokeWidth = 1f)
             drawLine(gridColor, Offset(w, 0f), Offset(0f, h), strokeWidth = 1f)
 
-            val pathStroke = Stroke(
-                width = 6f,
-                cap = StrokeCap.Round,
-                join = StrokeJoin.Round
-            )
-
             // Draw completed strokes
             for (stroke in completedStrokes) {
-                if (stroke.size < 2) continue
-                val path = Path().apply {
-                    moveTo(stroke[0].x, stroke[0].y)
-                    for (i in 1 until stroke.size) {
-                        lineTo(stroke[i].x, stroke[i].y)
-                    }
-                }
-                drawPath(path, color = strokeColor, style = pathStroke)
+                drawBrushStroke(stroke, strokeColor)
             }
 
             // Draw current stroke
-            if (currentStroke.size >= 2) {
-                val path = Path().apply {
-                    moveTo(currentStroke[0].x, currentStroke[0].y)
-                    for (i in 1 until currentStroke.size) {
-                        lineTo(currentStroke[i].x, currentStroke[i].y)
-                    }
-                }
-                drawPath(path, color = strokeColor, style = pathStroke)
-            }
+            drawBrushStroke(currentStroke.toList(), strokeColor)
         }
 
         // Clear button overlay
@@ -140,8 +119,40 @@ fun HandwritingCanvas(
                 .align(Alignment.TopEnd)
                 .padding(8.dp)
         ) {
-            // Use a simple "X" text instead of requiring a vector asset
-            androidx.compose.material3.Text("✕")
+            androidx.compose.material3.Text("\u2715")
         }
+    }
+}
+
+/**
+ * Draws a stroke with variable width to simulate a fountain pen / calligraphy brush.
+ * Slow movements produce thick strokes, fast movements produce thin ones.
+ * Width transitions are smoothed so the ink looks natural.
+ */
+private fun DrawScope.drawBrushStroke(points: List<Offset>, color: Color) {
+    if (points.size < 2) {
+        // Single point — draw a dot
+        if (points.size == 1) {
+            drawCircle(color, radius = (MAX_WIDTH + MIN_WIDTH) / 4f, center = points[0])
+        }
+        return
+    }
+
+    var prevWidth = (MAX_WIDTH + MIN_WIDTH) / 2f
+
+    for (i in 1 until points.size) {
+        val dist = (points[i] - points[i - 1]).getDistance()
+        val speedFactor = (dist / MAX_SPEED).coerceIn(0f, 1f)
+        val targetWidth = MAX_WIDTH - speedFactor * (MAX_WIDTH - MIN_WIDTH)
+        val width = prevWidth * SMOOTHING + targetWidth * (1f - SMOOTHING)
+        prevWidth = width
+
+        drawLine(
+            color = color,
+            start = points[i - 1],
+            end = points[i],
+            strokeWidth = width,
+            cap = StrokeCap.Round
+        )
     }
 }

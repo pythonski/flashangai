@@ -15,6 +15,12 @@ interface FlashcardDao {
     @Query("SELECT * FROM flashcards ORDER BY created_at DESC")
     fun getAllFlashcards(): Flow<List<Flashcard>>
 
+    @Query("SELECT * FROM flashcards WHERE deck_id = :deckId ORDER BY created_at DESC")
+    fun getCardsByDeck(deckId: Long): Flow<List<Flashcard>>
+
+    @Query("SELECT * FROM flashcards WHERE deck_id = :deckId ORDER BY pinyin ASC")
+    fun getCardsByDeckAlpha(deckId: Long): Flow<List<Flashcard>>
+
     @Query("SELECT * FROM flashcards WHERE id = :id")
     suspend fun getById(id: Long): Flashcard?
 

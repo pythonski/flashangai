@@ -1,5 +1,6 @@
 package com.example.flashcards.ui.addcard
 
+import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.flashcards.data.local.entity.DictionaryEntry
@@ -35,8 +36,11 @@ class AddCardViewModel @Inject constructor(
     private val inkModelManager: InkModelManager,
     private val inkRecognizer: InkRecognizer,
     private val dictionaryRepository: DictionaryRepository,
-    private val flashcardRepository: FlashcardRepository
+    private val flashcardRepository: FlashcardRepository,
+    savedStateHandle: SavedStateHandle
 ) : ViewModel() {
+
+    private val deckId: Long = savedStateHandle["deckId"] ?: 1L
 
     private val _uiState = MutableStateFlow(AddCardUiState())
     val uiState: StateFlow<AddCardUiState> = _uiState.asStateFlow()
@@ -68,7 +72,6 @@ class AddCardViewModel @Inject constructor(
     }
 
     fun onStrokeFinished(ink: Ink) {
-        // Debounce: wait 1 second after last stroke before recognizing
         recognitionJob?.cancel()
         recognitionJob = viewModelScope.launch {
             delay(1000)
@@ -78,9 +81,7 @@ class AddCardViewModel @Inject constructor(
 
     private fun recognize(ink: Ink) {
         if (ink.strokes.isEmpty()) return
-
         _uiState.update { it.copy(isRecognizing = true) }
-
         inkRecognizer.recognize(ink)
             .addOnSuccessListener { result ->
                 val candidates = result.candidates.map { it.text }
@@ -95,10 +96,7 @@ class AddCardViewModel @Inject constructor(
             }
             .addOnFailureListener { e ->
                 _uiState.update {
-                    it.copy(
-                        isRecognizing = false,
-                        errorMessage = "Recognition failed: ${e.message}"
-                    )
+                    it.copy(isRecognizing = false, errorMessage = "Recognition failed: ${e.message}")
                 }
             }
     }
@@ -117,11 +115,11 @@ class AddCardViewModel @Inject constructor(
                 traditional = entry.traditional,
                 simplified = entry.simplified,
                 pinyin = entry.pinyin,
-                english = entry.english
+                english = entry.english,
+                deckId = deckId
             )
             flashcardRepository.addCard(card)
             _uiState.update { it.copy(savedMessage = "Card saved: ${entry.traditional}") }
-            // Clear the message after a delay
             delay(2000)
             _uiState.update { it.copy(savedMessage = null) }
         }

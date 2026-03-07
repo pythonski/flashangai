@@ -1,5 +1,6 @@
-package com.example.flashcards.ui.home
+package com.example.flashcards.ui.decks
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -12,10 +13,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FloatingActionButton
-import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -24,6 +25,9 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
@@ -34,25 +38,37 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavController
 import com.example.flashcards.data.local.entity.Flashcard
 import com.example.flashcards.ui.navigation.Screen
+import com.example.flashcards.util.toDisplayPinyin
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun HomeScreen(
+fun DeckDetailScreen(
     navController: NavController,
-    viewModel: HomeViewModel = hiltViewModel()
+    viewModel: DeckDetailViewModel = hiltViewModel()
 ) {
-    val flashcards by viewModel.flashcards.collectAsStateWithLifecycle()
-    val cardCount by viewModel.cardCount.collectAsStateWithLifecycle()
+    val deck by viewModel.deck.collectAsStateWithLifecycle()
+    val cards by viewModel.cards.collectAsStateWithLifecycle()
+    var showRenameDialog by remember { mutableStateOf(false) }
 
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("Flashcards") }
+                title = { Text(deck?.name ?: "Deck") },
+                navigationIcon = {
+                    IconButton(onClick = { navController.popBackStack() }) {
+                        Text("\u2190", fontSize = 24.sp)
+                    }
+                },
+                actions = {
+                    IconButton(onClick = { showRenameDialog = true }) {
+                        Text("\u270E", fontSize = 18.sp)
+                    }
+                }
             )
         },
         floatingActionButton = {
             FloatingActionButton(
-                onClick = { navController.navigate(Screen.AddCard.route) }
+                onClick = { navController.navigate(Screen.AddCard.route(viewModel.deckId)) }
             ) {
                 Text("+", fontSize = 24.sp)
             }
@@ -63,41 +79,42 @@ fun HomeScreen(
                 .fillMaxSize()
                 .padding(padding)
         ) {
-            // Review button
-            if (cardCount > 0) {
+            // Action buttons
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
                 OutlinedButton(
-                    onClick = { navController.navigate(Screen.Review.route) },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 8.dp)
+                    onClick = { navController.navigate(Screen.Browse.route(viewModel.deckId)) },
+                    modifier = Modifier.weight(1f)
                 ) {
-                    Text("Review $cardCount card${if (cardCount != 1) "s" else ""}")
+                    Text("Browse")
                 }
-                OutlinedButton(
-                    onClick = { navController.navigate(Screen.AudioReview.route) },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 4.dp)
+                Button(
+                    onClick = { navController.navigate(Screen.ReviewModeSelect.route(viewModel.deckId)) },
+                    modifier = Modifier.weight(1f),
+                    enabled = cards.isNotEmpty()
                 ) {
-                    Text("\uD83C\uDF99 Audio Review")
+                    Text("Review")
                 }
             }
 
-            if (flashcards.isEmpty()) {
-                // Empty state
+            if (cards.isEmpty()) {
                 Box(
                     modifier = Modifier.fillMaxSize(),
                     contentAlignment = Alignment.Center
                 ) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         Text(
-                            text = "No flashcards yet",
+                            "No cards yet",
                             style = MaterialTheme.typography.titleMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                         Spacer(modifier = Modifier.height(8.dp))
                         Text(
-                            text = "Tap + to add your first card",
+                            "Tap + to add your first card",
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -109,9 +126,14 @@ fun HomeScreen(
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                     contentPadding = androidx.compose.foundation.layout.PaddingValues(16.dp)
                 ) {
-                    items(flashcards, key = { it.id }) { card ->
+                    items(cards, key = { it.id }) { card ->
+                        val index = cards.indexOf(card)
                         FlashcardListItem(
                             card = card,
+                            onClick = {
+                                navController.navigate(Screen.Browse.route(viewModel.deckId, index))
+                            },
+                            onSpeak = { viewModel.speak(card.traditional) },
                             onDelete = { viewModel.deleteCard(card) }
                         )
                     }
@@ -119,15 +141,32 @@ fun HomeScreen(
             }
         }
     }
+
+    if (showRenameDialog) {
+        NameInputDialog(
+            title = "Rename Deck",
+            initial = deck?.name ?: "",
+            confirmLabel = "Rename",
+            onConfirm = { name ->
+                viewModel.renameDeck(name)
+                showRenameDialog = false
+            },
+            onDismiss = { showRenameDialog = false }
+        )
+    }
 }
 
 @Composable
-private fun FlashcardListItem(
+fun FlashcardListItem(
     card: Flashcard,
+    onClick: () -> Unit = {},
+    onSpeak: () -> Unit = {},
     onDelete: () -> Unit
 ) {
     Card(
-        modifier = Modifier.fillMaxWidth()
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
     ) {
         Row(
             modifier = Modifier
@@ -135,19 +174,14 @@ private fun FlashcardListItem(
                 .padding(16.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            // Character
             Text(
                 text = card.traditional,
                 fontSize = 36.sp,
                 modifier = Modifier.width(56.dp)
             )
-
-            // Pinyin + English
-            Column(
-                modifier = Modifier.weight(1f)
-            ) {
+            Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = card.pinyin,
+                    text = card.toDisplayPinyin(),
                     style = MaterialTheme.typography.titleSmall,
                     color = MaterialTheme.colorScheme.primary
                 )
@@ -158,8 +192,9 @@ private fun FlashcardListItem(
                     overflow = TextOverflow.Ellipsis
                 )
             }
-
-            // Delete button
+            IconButton(onClick = onSpeak) {
+                Text("\uD83D\uDD0A", fontSize = 18.sp)
+            }
             IconButton(onClick = onDelete) {
                 Text("✕", color = MaterialTheme.colorScheme.error)
             }

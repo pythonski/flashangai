@@ -40,6 +40,7 @@ import androidx.navigation.NavController
 import com.example.flashcards.data.local.entity.DictionaryEntry
 import com.example.flashcards.ui.components.CandidateBar
 import com.example.flashcards.ui.components.HandwritingCanvas
+import com.example.flashcards.util.PinyinConverter
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -217,7 +218,7 @@ private fun DictionaryResultItem(
             // Pinyin + English
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = entry.pinyin,
+                    text = PinyinConverter.convert(entry.pinyin),
                     style = MaterialTheme.typography.titleSmall,
                     color = MaterialTheme.colorScheme.primary
                 )
