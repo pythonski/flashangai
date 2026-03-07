@@ -26,6 +26,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -77,7 +78,7 @@ fun UnifiedReviewScreen(
     }
 
     // Auto-play TTS when card changes
-    LaunchedEffect(uiState.currentIndex, uiState.isLoading) {
+    LaunchedEffect(uiState.currentCard?.id, uiState.isLoading) {
         if (!uiState.isLoading && uiState.currentCard != null) {
             viewModel.onCardShown()
         }
@@ -90,14 +91,7 @@ fun UnifiedReviewScreen(
                     if (uiState.isFinished) {
                         Text("Review Complete")
                     } else {
-                        Column {
-                            Text(uiState.progress, style = MaterialTheme.typography.titleMedium)
-                            Text(
-                                "\u2713${uiState.correctCount}  \u2717${uiState.wrongCount}",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
+                        Text(uiState.progress, style = MaterialTheme.typography.titleMedium)
                     }
                 },
                 navigationIcon = {
@@ -125,12 +119,13 @@ fun UnifiedReviewScreen(
                         uiState = uiState,
                         hasRecordPermission = hasRecordPermission,
                         onStartListening = { viewModel.startListening() },
-                        onRetryListening = { viewModel.retryListening() },
                         onStrokeFinished = { viewModel.onStrokeFinished(it) },
                         onClear = { viewModel.onClear() },
                         onTypedTextChanged = { viewModel.onTypedTextChanged(it) },
                         onCheckAnswer = { viewModel.onCheckAnswer() },
                         onSelfGrade = { viewModel.onSelfGrade(it) },
+                        onGiveUp = { viewModel.onGiveUp() },
+                        onNext = { viewModel.onNext() },
                         onReplayTts = { viewModel.replayTts() },
                         onRetryDownload = { viewModel.retryDownload() }
                     )
@@ -147,20 +142,30 @@ private fun FinishedContent(uiState: UnifiedReviewUiState, onBack: () -> Unit) {
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center
     ) {
+        val total = uiState.againCount + uiState.hardCount + uiState.goodCount + uiState.easyCount
         Text(
-            text = if (uiState.cards.isEmpty()) "No cards in this deck" else "All done!",
+            text = if (total == 0) "No cards to review" else "All done!",
             style = MaterialTheme.typography.headlineMedium
         )
-        if (uiState.cards.isNotEmpty()) {
-            Spacer(modifier = Modifier.height(8.dp))
-            Text(
-                "\u2713 ${uiState.correctCount}  \u2717 ${uiState.wrongCount}",
-                style = MaterialTheme.typography.bodyLarge,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
+        if (total > 0) {
+            Spacer(modifier = Modifier.height(16.dp))
+            Column(horizontalAlignment = Alignment.Start) {
+                GradeStat("Again", uiState.againCount, MaterialTheme.colorScheme.error)
+                GradeStat("Hard", uiState.hardCount, MaterialTheme.colorScheme.tertiary)
+                GradeStat("Good", uiState.goodCount, MaterialTheme.colorScheme.primary)
+                GradeStat("Easy", uiState.easyCount, MaterialTheme.colorScheme.secondary)
+            }
         }
-        Spacer(modifier = Modifier.height(16.dp))
+        Spacer(modifier = Modifier.height(24.dp))
         OutlinedButton(onClick = onBack) { Text("Back") }
+    }
+}
+
+@Composable
+private fun GradeStat(label: String, count: Int, color: androidx.compose.ui.graphics.Color) {
+    Row(modifier = Modifier.padding(vertical = 2.dp)) {
+        Text("$label: ", style = MaterialTheme.typography.bodyLarge, color = color)
+        Text("$count", style = MaterialTheme.typography.bodyLarge)
     }
 }
 
@@ -169,12 +174,13 @@ private fun ActiveReviewContent(
     uiState: UnifiedReviewUiState,
     hasRecordPermission: Boolean,
     onStartListening: () -> Unit,
-    onRetryListening: () -> Unit,
     onStrokeFinished: (Ink) -> Unit,
     onClear: () -> Unit,
     onTypedTextChanged: (String) -> Unit,
     onCheckAnswer: () -> Unit,
     onSelfGrade: (Boolean) -> Unit,
+    onGiveUp: () -> Unit,
+    onNext: () -> Unit,
     onReplayTts: () -> Unit,
     onRetryDownload: () -> Unit
 ) {
@@ -190,21 +196,61 @@ private fun ActiveReviewContent(
 
         Spacer(modifier = Modifier.weight(1f))
 
-        ResultFeedback(uiState = uiState, card = card, onSelfGrade = onSelfGrade)
+        when (uiState.inputState) {
+            InputState.REVEALED -> {
+                RevealedContent(
+                    uiState = uiState,
+                    card = card,
+                    onSelfGrade = onSelfGrade,
+                    onNext = onNext
+                )
+            }
+            else -> {
+                // Show wrong-attempt feedback above input
+                if (uiState.answerResult == AnswerResult.WRONG && uiState.isAutoGraded) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text(
+                            "Recognized: ${uiState.recognizedText}",
+                            color = MaterialTheme.colorScheme.error
+                        )
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Text(
+                            "Try again",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Spacer(modifier = Modifier.height(8.dp))
+                }
+                uiState.errorMessage?.let {
+                    Text(it, color = MaterialTheme.colorScheme.error, textAlign = TextAlign.Center)
+                    Spacer(modifier = Modifier.height(8.dp))
+                }
+            }
+        }
 
         Spacer(modifier = Modifier.weight(1f))
 
-        InputArea(
-            uiState = uiState,
-            hasRecordPermission = hasRecordPermission,
-            onStartListening = onStartListening,
-            onRetryListening = onRetryListening,
-            onStrokeFinished = onStrokeFinished,
-            onClear = onClear,
-            onTypedTextChanged = onTypedTextChanged,
-            onCheckAnswer = onCheckAnswer,
-            onRetryDownload = onRetryDownload
-        )
+        // Input area (hidden when answer is revealed)
+        if (uiState.inputState != InputState.REVEALED) {
+            InputArea(
+                uiState = uiState,
+                hasRecordPermission = hasRecordPermission,
+                onStartListening = onStartListening,
+                onStrokeFinished = onStrokeFinished,
+                onClear = onClear,
+                onTypedTextChanged = onTypedTextChanged,
+                onCheckAnswer = onCheckAnswer,
+                onRetryDownload = onRetryDownload
+            )
+            // "I don't know" button for auto-graded modes
+            if (uiState.isAutoGraded) {
+                Spacer(modifier = Modifier.height(8.dp))
+                TextButton(onClick = onGiveUp) {
+                    Text("Show Answer", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+        }
     }
 }
 
@@ -243,52 +289,77 @@ private fun PromptArea(uiState: UnifiedReviewUiState, onReplayTts: () -> Unit) {
 }
 
 @Composable
-private fun ResultFeedback(
+private fun RevealedContent(
     uiState: UnifiedReviewUiState,
     card: Flashcard,
-    onSelfGrade: (Boolean) -> Unit
+    onSelfGrade: (Boolean) -> Unit,
+    onNext: () -> Unit
 ) {
-    when (uiState.mode) {
-        ReviewMode.SAY_CHINESE, ReviewMode.WRITE_CHAR, ReviewMode.HEAR_WRITE_CHAR -> {
-            when (uiState.answerResult) {
-                AnswerResult.CORRECT -> {
-                    Text(
-                        "Correct!",
-                        style = MaterialTheme.typography.headlineSmall,
-                        color = MaterialTheme.colorScheme.primary
-                    )
-                }
-                AnswerResult.WRONG -> {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text(
-                            "Recognized: ${uiState.recognizedText}",
-                            color = MaterialTheme.colorScheme.error
-                        )
-                        Spacer(modifier = Modifier.height(4.dp))
-                        Text("Expected: ${card.traditional}  ${card.toDisplayPinyin()}")
-                    }
-                }
-                AnswerResult.NONE -> {
-                    uiState.errorMessage?.let {
-                        Text(it, color = MaterialTheme.colorScheme.error, textAlign = TextAlign.Center)
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        // Auto-grade label for auto-graded modes
+        if (uiState.isAutoGraded && uiState.autoGradeLabel != null) {
+            val labelColor = when (uiState.autoGradeLabel) {
+                "Easy!" -> MaterialTheme.colorScheme.secondary
+                "Good" -> MaterialTheme.colorScheme.primary
+                "Hard" -> MaterialTheme.colorScheme.tertiary
+                else -> MaterialTheme.colorScheme.error
+            }
+            Text(
+                text = uiState.autoGradeLabel,
+                style = MaterialTheme.typography.headlineSmall,
+                color = labelColor
+            )
+            Spacer(modifier = Modifier.height(8.dp))
+        }
+
+        // Recognition feedback for auto-graded modes
+        if (uiState.isAutoGraded && uiState.recognizedText.isNotEmpty()) {
+            Text(
+                text = "Recognized: ${uiState.recognizedText}",
+                style = MaterialTheme.typography.bodySmall,
+                color = if (uiState.answerResult == AnswerResult.CORRECT)
+                    MaterialTheme.colorScheme.primary
+                else
+                    MaterialTheme.colorScheme.error
+            )
+            Spacer(modifier = Modifier.height(8.dp))
+        }
+
+        // Full answer
+        Text(text = card.traditional, fontSize = 48.sp, textAlign = TextAlign.Center)
+        Spacer(modifier = Modifier.height(4.dp))
+        Text(
+            text = card.toDisplayPinyin(),
+            fontSize = 18.sp,
+            color = MaterialTheme.colorScheme.primary,
+            textAlign = TextAlign.Center
+        )
+        Spacer(modifier = Modifier.height(4.dp))
+        Text(
+            text = card.english,
+            fontSize = 16.sp,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = TextAlign.Center
+        )
+
+        Spacer(modifier = Modifier.height(16.dp))
+
+        when {
+            // Auto-graded: AGAIN → show "Next" button; otherwise auto-advancing (tap to skip)
+            uiState.isAutoGraded -> {
+                if (uiState.answerResult == AnswerResult.WRONG) {
+                    Button(onClick = onNext) { Text("Next") }
+                } else {
+                    // Tappable area to skip auto-advance delay
+                    TextButton(onClick = onNext) {
+                        Text("Tap to continue", color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
             }
-        }
-        ReviewMode.WRITE_ENGLISH, ReviewMode.HEAR_WRITE_ENGLISH -> {
-            if (uiState.inputState == InputState.SUBMITTED) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text(
-                        "Answer: ${card.english}",
-                        style = MaterialTheme.typography.titleMedium
-                    )
-                    Spacer(modifier = Modifier.height(4.dp))
-                    Text(
-                        "${card.traditional}  ${card.toDisplayPinyin()}",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Spacer(modifier = Modifier.height(16.dp))
+            // Self-graded: correct/wrong buttons
+            else -> {
+                if (uiState.autoGradeLabel == null) {
+                    // User hasn't graded yet
                     Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                         OutlinedButton(
                             onClick = { onSelfGrade(false) },
@@ -302,10 +373,27 @@ private fun ResultFeedback(
                             Text("\u2713 Correct")
                         }
                     }
-                }
-            } else {
-                uiState.errorMessage?.let {
-                    Text(it, color = MaterialTheme.colorScheme.error)
+                } else {
+                    // Already graded, showing feedback before advance
+                    val labelColor = when (uiState.autoGradeLabel) {
+                        "Easy!" -> MaterialTheme.colorScheme.secondary
+                        "Good" -> MaterialTheme.colorScheme.primary
+                        "Hard" -> MaterialTheme.colorScheme.tertiary
+                        else -> MaterialTheme.colorScheme.error
+                    }
+                    Text(
+                        text = uiState.autoGradeLabel,
+                        style = MaterialTheme.typography.headlineSmall,
+                        color = labelColor
+                    )
+                    if (uiState.answerResult == AnswerResult.WRONG) {
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Button(onClick = onNext) { Text("Next") }
+                    } else {
+                        TextButton(onClick = onNext) {
+                            Text("Tap to continue", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
                 }
             }
         }
@@ -317,7 +405,6 @@ private fun InputArea(
     uiState: UnifiedReviewUiState,
     hasRecordPermission: Boolean,
     onStartListening: () -> Unit,
-    onRetryListening: () -> Unit,
     onStrokeFinished: (Ink) -> Unit,
     onClear: () -> Unit,
     onTypedTextChanged: (String) -> Unit,
@@ -328,8 +415,7 @@ private fun InputArea(
         ReviewMode.SAY_CHINESE -> MicInput(
             uiState = uiState,
             hasPermission = hasRecordPermission,
-            onStartListening = onStartListening,
-            onRetryListening = onRetryListening
+            onStartListening = onStartListening
         )
         ReviewMode.WRITE_CHAR, ReviewMode.HEAR_WRITE_CHAR -> HandwritingInput(
             uiState = uiState,
@@ -349,15 +435,14 @@ private fun InputArea(
 private fun MicInput(
     uiState: UnifiedReviewUiState,
     hasPermission: Boolean,
-    onStartListening: () -> Unit,
-    onRetryListening: () -> Unit
+    onStartListening: () -> Unit
 ) {
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
         Button(
-            onClick = if (uiState.answerResult == AnswerResult.WRONG) onRetryListening else onStartListening,
+            onClick = onStartListening,
             modifier = Modifier.size(80.dp),
             shape = CircleShape,
-            enabled = hasPermission && !uiState.isListening && uiState.answerResult != AnswerResult.CORRECT,
+            enabled = hasPermission && !uiState.isListening,
             colors = if (uiState.isListening)
                 ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
             else
@@ -422,26 +507,24 @@ private fun TextInput(
     onTypedTextChanged: (String) -> Unit,
     onCheckAnswer: () -> Unit
 ) {
-    if (uiState.inputState != InputState.SUBMITTED) {
-        Column(
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        OutlinedTextField(
+            value = uiState.typedText,
+            onValueChange = onTypedTextChanged,
+            label = { Text("Type the meaning") },
             modifier = Modifier.fillMaxWidth(),
-            horizontalAlignment = Alignment.CenterHorizontally
+            singleLine = true
+        )
+        Spacer(modifier = Modifier.height(8.dp))
+        Button(
+            onClick = onCheckAnswer,
+            enabled = uiState.typedText.isNotBlank(),
+            modifier = Modifier.fillMaxWidth()
         ) {
-            OutlinedTextField(
-                value = uiState.typedText,
-                onValueChange = onTypedTextChanged,
-                label = { Text("Type the meaning") },
-                modifier = Modifier.fillMaxWidth(),
-                singleLine = true
-            )
-            Spacer(modifier = Modifier.height(8.dp))
-            Button(
-                onClick = onCheckAnswer,
-                enabled = uiState.typedText.isNotBlank(),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Text("Check")
-            }
+            Text("Show Answer")
         }
     }
 }

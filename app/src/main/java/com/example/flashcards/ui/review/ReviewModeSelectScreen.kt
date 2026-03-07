@@ -22,10 +22,14 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavController
 import com.example.flashcards.ui.navigation.Screen
 
@@ -48,7 +52,8 @@ private val modes = listOf(
 @Composable
 fun ReviewModeSelectScreen(
     deckId: Long,
-    navController: NavController
+    navController: NavController,
+    viewModel: ReviewModeSelectViewModel = hiltViewModel()
 ) {
     Scaffold(
         topBar = {
@@ -70,6 +75,9 @@ fun ReviewModeSelectScreen(
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             items(modes) { info ->
+                val counts by remember(info.mode) { viewModel.countsForMode(info.mode) }
+                    .collectAsStateWithLifecycle()
+
                 Card(
                     onClick = {
                         navController.navigate(Screen.UnifiedReview.route(deckId, info.mode.name))
@@ -87,7 +95,7 @@ fun ReviewModeSelectScreen(
                     ) {
                         Text(info.icon, fontSize = 28.sp, modifier = Modifier.size(40.dp))
                         Spacer(modifier = Modifier.width(16.dp))
-                        Column {
+                        Column(modifier = Modifier.weight(1f)) {
                             Text(
                                 text = info.title,
                                 style = MaterialTheme.typography.titleSmall
@@ -98,6 +106,30 @@ fun ReviewModeSelectScreen(
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
+                        }
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Column(horizontalAlignment = Alignment.End) {
+                            if (counts.newCount > 0) {
+                                Text(
+                                    text = "${counts.newCount} new",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                            }
+                            if (counts.dueCount > 0) {
+                                Text(
+                                    text = "${counts.dueCount} due",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.tertiary
+                                )
+                            }
+                            if (counts.newCount == 0 && counts.dueCount == 0) {
+                                Text(
+                                    text = "caught up",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
                         }
                     }
                 }

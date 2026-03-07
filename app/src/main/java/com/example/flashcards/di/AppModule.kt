@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.room.Room
 import com.example.flashcards.data.local.DictionaryDatabase
 import com.example.flashcards.data.local.FlashcardDatabase
+import com.example.flashcards.data.local.dao.CardReviewStateDao
 import com.example.flashcards.data.local.dao.DeckDao
 import com.example.flashcards.data.local.dao.DictionaryDao
 import com.example.flashcards.data.local.dao.FlashcardDao
@@ -39,7 +40,7 @@ object AppModule {
             FlashcardDatabase::class.java,
             "flashcards.db"
         )
-            .addMigrations(FlashcardDatabase.MIGRATION_1_2)
+            .addMigrations(FlashcardDatabase.MIGRATION_1_2, FlashcardDatabase.MIGRATION_2_3)
             .build()
     }
 
@@ -51,4 +52,7 @@ object AppModule {
 
     @Provides
     fun provideDeckDao(db: FlashcardDatabase): DeckDao = db.deckDao()
+
+    @Provides
+    fun provideCardReviewStateDao(db: FlashcardDatabase): CardReviewStateDao = db.cardReviewStateDao()
 }
